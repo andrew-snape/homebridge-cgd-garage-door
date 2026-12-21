@@ -1,3 +1,9 @@
+## [1.7.1](https://github.com/andrew-snape/homebridge-cgd-garage-door/compare/v1.7.0...v1.7.1) (2026-12-21)
+
+### Bug Fixes
+
+* update all dependencies to their latest versions ([fe79ef7](https://github.com/andrew-snape/homebridge-cgd-garage-door/commit/fe79ef76ffce68bcdf25633209ab1a63b369de4a))
+
 # [1.7.0](https://github.com/andrew-snape/homebridge-cgd-garage-door/compare/v1.6.0...v1.7.0) (2026-10-25)
 
 
