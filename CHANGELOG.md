@@ -1,3 +1,9 @@
+# [1.8.0](https://github.com/andrew-snape/homebridge-cgd-garage-door/compare/v1.7.1...v1.8.0) (2026-12-24)
+
+### Features
+
+* optional car access over Tailscale ([168e8dd](https://github.com/andrew-snape/homebridge-cgd-garage-door/commit/168e8dda431b9dbdacbaaecb813d6c2fefc5c2f3))
+
 ## [1.7.1](https://github.com/andrew-snape/homebridge-cgd-garage-door/compare/v1.7.0...v1.7.1) (2026-12-21)
 
 ### Bug Fixes
