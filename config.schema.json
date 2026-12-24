@@ -95,6 +95,31 @@
         "minimum": 0,
         "description": "How often to log a one-line health summary (poll success rate, latency, Wi-Fi signal, cycle count, last error). Set to 0 to disable.",
         "maximum": 1440
+      },
+      "enableCarAccess": {
+        "title": "Enable Car Access",
+        "type": "boolean",
+        "default": false,
+        "description": "Lets one app of yours read the door's state and open, close or stop it over Tailscale, using the key below. Leave this off unless you need it."
+      },
+      "carAccessKey": {
+        "title": "Car Access Key",
+        "type": "string",
+        "minLength": 32,
+        "description": "A long random secret (at least 32 characters). Anyone with this key who is on your Tailscale network can move the door.",
+        "condition": {
+          "functionBody": "return model.enableCarAccess === true;"
+        }
+      },
+      "carAccessPort": {
+        "title": "Car Access Port",
+        "type": "integer",
+        "default": 8582,
+        "minimum": 1024,
+        "maximum": 65535,
+        "condition": {
+          "functionBody": "return model.enableCarAccess === true;"
+        }
       }
     }
   }
