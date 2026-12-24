@@ -91,7 +91,7 @@ export class CGDGarageDoor {
   // A count rather than a flag: overlapping commands each hold it, so the first
   // to finish can't clear it while others are still pending.
   private updatingCount = 0;
-  private runQ: { name: string; fn: () => Promise<unknown>; supersede: () => void }[] = [];
+  private runQ: { name: string; isStop: boolean; fn: () => Promise<unknown>; supersede: () => void }[] = [];
   private transitionStartedAt?: number;
   // The raw door value last reported by the device, tracked separately from
   // `status.door` (which the transition watchdog below may override to
@@ -146,7 +146,7 @@ export class CGDGarageDoor {
     return this.updatingCount > 0;
   }
 
-  private withRunQ = async (key: string, fn: () => Promise<unknown>) => new Promise((resolve, reject) => {
+  private withRunQ = async (key: string, fn: () => Promise<unknown>, isStop = false) => new Promise((resolve, reject) => {
     this.log.debug('Adding to queue');
 
     // The first item may already be running, so leave it alone; any later item
@@ -166,6 +166,7 @@ export class CGDGarageDoor {
 
     this.runQ.push({
       name: key,
+      isStop,
       supersede: () => resolve(undefined),
       fn: async () => {
         try {
@@ -259,8 +260,11 @@ export class CGDGarageDoor {
     cmd, value,
     softValue = value,
     confirm,
+    onceBefore,
   }: ApiCall & {
     softValue?: string;
+    // Send at most once, and not at all from this time on (performance.now()).
+    onceBefore?: number;
     // The expected state to wait for once the command has been sent.
     confirm?: { check: (status: Status) => boolean; timeoutMs: number };
   }): Promise<unknown> => {
@@ -320,6 +324,12 @@ export class CGDGarageDoor {
         // device. Before re-sending, look: if the door is already where the
         // command would put it, count it as sent instead of repeating it.
         const send = async () => {
+          if (onceBefore !== undefined && performance.now() >= onceBefore) {
+            throw new Error('Too late to send this command, so it was dropped');
+          }
+          if (attempts > 0 && this.isStopWaiting(cmd)) {
+            throw new Error('Not re-sent: a stop is waiting');
+          }
           if (cmd === 'door' && confirm && attempts++ > 0) {
             try {
               const current = await this.fetchDevice('status', 'json', 2000) as Status;
@@ -339,7 +349,7 @@ export class CGDGarageDoor {
         // poll gets a single attempt: the next poll is its retry, and holding
         // the mutex through several slow attempts would block door commands.
         const data = await retry(send, {
-          retries: cmd === 'status' ? 0 : 3,
+          retries: cmd === 'status' || onceBefore !== undefined ? 0 : 3,
           delayMs: this.timings.retryDelayMs,
           onRetry: (error, retries) => {
             this.log.warn(`Failed to run command [${retries} retries]: ${cmd}=${value}`);
@@ -371,9 +381,11 @@ export class CGDGarageDoor {
         });
 
         if (!failed && confirm) {
-          const { confirmed, status } = await this.confirmState(confirm.check, confirm.timeoutMs);
+          const { confirmed, status } = await this.confirmState(confirm.check, confirm.timeoutMs, () => this.isStopWaiting(cmd));
 
-          if (!confirmed) {
+          if (!confirmed && this.isStopWaiting(cmd)) {
+            this.log.debug('Not waiting any longer: a stop is waiting');
+          } else if (!confirmed) {
             // Don't re-send: the command was accepted, the device is just slow
             // (or ignored it). Show the real state again; the regular poll
             // will correct it if it was merely late.
@@ -392,7 +404,7 @@ export class CGDGarageDoor {
     };
 
     if (confirm) {
-      return this.withRunQ(cmd, fn);
+      return this.withRunQ(cmd, fn, value === 'stop');
     }
 
     return fn();
@@ -423,17 +435,18 @@ export class CGDGarageDoor {
   private confirmState = async (
     check: (status: Status) => boolean,
     timeoutMs: number,
+    giveUp: () => boolean = () => false,
   ): Promise<{ confirmed: boolean; status?: Status }> => {
     const deadline = Date.now() + timeoutMs;
     let last: Status | undefined;
 
     // The deadline is enforced on both the wait and the fetch, so a slow
     // device can't stretch the exclusive section past timeoutMs.
-    while (deadline - Date.now() > 0) {
+    while (deadline - Date.now() > 0 && !giveUp()) {
       await new Promise((resolve) => setTimeout(resolve, Math.min(this.timings.confirmIntervalMs, deadline - Date.now())));
 
       const remaining = deadline - Date.now();
-      if (remaining <= 0) {
+      if (remaining <= 0 || giveUp()) {
         break;
       }
 
@@ -456,6 +469,9 @@ export class CGDGarageDoor {
 
     return { confirmed: false, status: last };
   };
+
+  // A stop must not wait for the open or close before it to be confirmed.
+  private isStopWaiting = (cmd: string): boolean => cmd === 'door' && this.runQ.slice(1).some((item) => item.isStop);
 
   private doorConfirm = (check: (status: Status) => boolean) => ({ check, timeoutMs: this.timings.confirmDoorTimeoutMs });
 
@@ -771,13 +787,14 @@ export class CGDGarageDoor {
     }[doorState];
   };
 
-  public setTargetDoorState = async (value: number): Promise<void> => {
+  public setTargetDoorState = async (value: number, onceBefore?: number): Promise<void> => {
     this.withIsUpdating(async () => {
       if (value === 0) {
         this.log.debug('Opening door...');
         await this.run({
           cmd: 'door', value: 'open',
           softValue: 'Opening',
+          onceBefore,
           confirm: this.doorConfirm((status) => [DoorState.Opened, DoorState.Opening].includes(parseDoorState(status.door))),
         });
         this.log.debug('Opened door!');
@@ -788,6 +805,7 @@ export class CGDGarageDoor {
         await this.run({
           cmd: 'door', value: 'close',
           softValue: 'Closing',
+          onceBefore,
           confirm: this.doorConfirm((status) => [DoorState.Closed, DoorState.Closing].includes(parseDoorState(status.door))),
         });
         this.log.debug('Closed door!');

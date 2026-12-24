@@ -12,13 +12,14 @@ describe('car access', () => {
   async function setup(port = 0) {
     const calls: string[] = [];
     const lines: string[] = [];
-    const state = { name: 'closed', unreachable: false, error: false, now: 1_000_000 };
+    const state = { name: 'closed', unreachable: false, error: false, pending: false, now: 1_000_000 };
     const add = (line: string) => void lines.push(line);
     const log = { info: add, warn: add, error: add, debug: add } as unknown as Logging;
     const access = new CarAccess(log, {
       getDoorStateName: () => state.name,
       isDeviceUnreachable: () => state.unreachable,
       hasDeviceError: () => state.error,
+      isCommandPending: () => state.pending,
       setTargetDoorState: async (value) => void calls.push(value === 0 ? 'open' : 'close'),
       triggerStop: async () => void calls.push('stop'),
     }, { key: KEY, port, host: '127.0.0.1', now: () => state.now });
@@ -85,6 +86,13 @@ describe('car access', () => {
     state.unreachable = true;
     assert.equal(await act('open'), 503);
     assert.deepEqual(calls, []);
+  });
+
+  it('never queues an open or close, but always stops', async () => {
+    const { act, state, calls } = await setup();
+    state.pending = true;
+    assert.deepEqual([await act('open'), await act('close'), await act('stop')], [409, 409, 202]);
+    assert.deepEqual(calls, ['stop']);
   });
 
   it('survives a busy port', async () => {

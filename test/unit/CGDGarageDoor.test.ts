@@ -279,3 +279,48 @@ test('a listener registered after the first poll is called once straight away', 
     device.restore();
   }
 });
+
+test('a command from the car is never re-sent, nor sent late', async () => {
+  const device = installFakeDevice({ door: 'Closed' });
+  try {
+    const { door, internals } = make();
+    await internals.refreshStatus();
+    device.requests.length = 0;
+
+    device.failWhen = (request) => request === 'door=open';
+    await door.setTargetDoorState(0, performance.now() + 1000);
+    await settle(50);
+    assert.equal(device.requests.filter((r) => r === 'door=open').length, 1);
+    assert.equal(internals.status?.door, 'Closed');
+
+    device.requests.length = 0;
+    await door.setTargetDoorState(0, performance.now() - 1);
+    await settle(50);
+    assert.deepEqual(device.requests.filter((r) => r.startsWith('door=')), []);
+    assert.equal(internals.updatingCount, 0);
+  } finally {
+    device.restore();
+  }
+});
+
+test('a stop does not wait for the command before it to be confirmed', async () => {
+  const device = installFakeDevice({ door: 'Closed' });
+  try {
+    const door = new CGDGarageDoor(silentLog, { deviceHostname: 'device.test', deviceLocalKey: 'test-key' }, {
+      autoPoll: false, timings: { ...TIMINGS, confirmDoorTimeoutMs: 5000 },
+    });
+    await (door as unknown as { refreshStatus: () => Promise<void> }).refreshStatus();
+    device.doorResponds = false;
+    await door.setTargetDoorState(0);
+    await settle(30);
+    await door.triggerStop();
+    await settle(60);
+    assert.deepEqual(device.requests.filter((r) => r.startsWith('door=')), ['door=open', 'door=stop']);
+    device.doorResponds = true;
+    device.state.door = 'Stopped';
+    await settle(60);
+    assert.equal(door.isCommandPending(), false);
+  } finally {
+    device.restore();
+  }
+});

@@ -10,7 +10,9 @@ export interface CarAccessDoor {
   getDoorStateName: () => string;
   isDeviceUnreachable: () => boolean;
   hasDeviceError: () => boolean;
-  setTargetDoorState: (value: number) => Promise<void>;
+  isCommandPending: () => boolean;
+  // Sent at most once, and dropped if not sent before `onceBefore` (performance.now()).
+  setTargetDoorState: (value: number, onceBefore: number) => Promise<void>;
   triggerStop: () => Promise<void>;
 }
 
@@ -27,6 +29,8 @@ export const MIN_KEY_LENGTH = 32;
 // A command must carry the ticket of a recent status reply. Tickets work once
 // and expire, so a delayed or repeated request can't move the door later.
 export const TICKET_MS = 20000;
+// The car may drive off: an open or close that can't be sent by then is dropped.
+export const SEND_WITHIN_MS = 6000;
 const MAX_TICKETS = 20;
 const MAX_BODY_BYTES = 1024;
 const REFUSAL_LOG_MS = 10 * 60 * 1000;
@@ -64,7 +68,7 @@ export default class CarAccess {
     private readonly options: CarAccessOptions,
   ) {
     this.keyDigest = digest(options.key);
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? (() => performance.now());
   }
 
   // Resolves with the port, or undefined if it couldn't listen. Never throws:
@@ -110,7 +114,7 @@ export default class CarAccess {
       this.refusals.clear();
     }
     this.refusals.set(address, this.now());
-    this.log.warn(`Car access refused a request from ${address}: ${why}`);
+    this.log.warn(`Car access refused a request: ${why}`);
   };
 
   private hasKey = (request: IncomingMessage): boolean => {
@@ -198,6 +202,12 @@ export default class CarAccess {
       this.reply(response, 503, { error: 'door' });
       return;
     }
+    // Never queued behind another command: it could move the door after the car
+    // has gone. A stop always goes through.
+    if (action !== 'stop' && this.door.isCommandPending()) {
+      this.reply(response, 409, { error: 'busy' });
+      return;
+    }
     this.log.info(`Car access: ${action} requested`);
     this.move(action);
     // Accepted, not done: the caller reads the state again to see it move.
@@ -208,7 +218,7 @@ export default class CarAccess {
     if (action === 'stop') {
       this.door.triggerStop();
     } else {
-      this.door.setTargetDoorState(action === 'open' ? 0 : 1);
+      this.door.setTargetDoorState(action === 'open' ? 0 : 1, performance.now() + SEND_WITHIN_MS);
     }
   };
 }
