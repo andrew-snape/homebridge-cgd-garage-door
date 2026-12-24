@@ -1,3 +1,9 @@
+## [1.8.1](https://github.com/andrew-snape/homebridge-cgd-garage-door/compare/v1.8.0...v1.8.1) (2026-12-24)
+
+### Bug Fixes
+
+* send a car's open or close once and never late; stop does not wait ([e70a1ad](https://github.com/andrew-snape/homebridge-cgd-garage-door/commit/e70a1adab42d732962d66a90d6f1365a6e123e8d))
+
 # [1.8.0](https://github.com/andrew-snape/homebridge-cgd-garage-door/compare/v1.7.1...v1.8.0) (2026-12-24)
 
 ### Features
