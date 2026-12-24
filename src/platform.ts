@@ -1,6 +1,7 @@
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
 import { H264Level, H264Profile, SRTPCryptoSuites } from 'homebridge';
 import pathToFfmpeg from 'ffmpeg-for-homebridge';
+import CarAccess, { CAR_ACCESS_PORT, MIN_KEY_LENGTH } from './carAccess.js';
 import { CGDCameraStreamingDelegate } from './CGDCameraStreamingDelegate.js';
 import { CGDGarageDoor, POLL_IDLE_MS, POLL_TRANSITION_MS, UNREACHABLE_AFTER_FAILURES } from './CGDGarageDoor.js';
 import { readNumber } from './config.js';
@@ -60,7 +61,23 @@ export class CGDCameraPlatform implements DynamicPlatformPlugin {
         enableVacationSwitch, vacationSwitchName,
         enableStopSwitch, stopSwitchName,
       });
+      this.startCarAccess(config, cgdGarageDoor);
     });
+  }
+
+  private startCarAccess(config: PlatformConfig, door: CGDGarageDoor) {
+    if (config.enableCarAccess !== true) {
+      return;
+    }
+    const key = typeof config.carAccessKey === 'string' ? config.carAccessKey.trim() : '';
+    if (key.length < MIN_KEY_LENGTH) {
+      this.log.warn(`Car access is off: "carAccessKey" must be at least ${MIN_KEY_LENGTH} characters`);
+      return;
+    }
+    const port = readNumber(this.log, config, 'carAccessPort', CAR_ACCESS_PORT, { min: 1024, max: 65535, integer: true });
+    const carAccess = new CarAccess(this.log, door, { key, port });
+    this.api.on('shutdown', carAccess.stop);
+    carAccess.start();
   }
 
   configureAccessory(accessory: PlatformAccessory): void {

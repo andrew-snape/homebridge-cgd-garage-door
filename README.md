@@ -60,6 +60,7 @@ Only the first two are required.
 | `pollIntervalMovingSeconds` | `1.5` | Status check interval while the door is opening or closing (minimum 0.5) |
 | `unreachableAfterFailures` | `3` | Failed status checks in a row before HomeKit shows "No Response" (minimum 1) |
 | `healthSummaryMinutes` | `10` | How often to log the health summary (`0` disables) |
+| `enableCarAccess` / `carAccessKey` / `carAccessPort` | `false` / – / `8582` | [Car access](#car-access) over Tailscale |
 
 Invalid or out-of-range numeric values are ignored with a single warning in the log, and the default is used instead.
 
@@ -87,6 +88,15 @@ Both are on by default. Optional config fields let you hide or rename either one
 - `vacationSwitchName` (string, default `"Vacation Mode"`)
 - `enableStopSwitch` (boolean, default `true`)
 - `stopSwitchName` (string, default `"Stop"`)
+
+## Car Access
+
+An optional, small HTTP endpoint for an app of your own, such as a car's screen, that reaches Homebridge over [Tailscale](https://tailscale.com). It is off by default and needs a key of at least 32 characters (for example `openssl rand -hex 32`).
+
+- Only this machine and Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are answered. Don't forward the port on your router.
+- Every request needs `Authorization: Bearer <key>`.
+- `GET /v1/door` returns `{"state":"closed","reachable":true,"ticket":"…"}`. The state is `open`, `closed`, `opening`, `closing`, `stopped` or `unknown`, from the plugin's last status check.
+- `POST /v1/door` with `{"action":"open","ticket":"…"}` (`open`, `close` or `stop`) returns `202` when accepted. A ticket works once, for 20 seconds, so a late or repeated request can't move the door. Read the state again to see the result.
 
 ## Camera Integration
 

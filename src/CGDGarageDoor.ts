@@ -708,6 +708,16 @@ export class CGDGarageDoor {
   // True while a door, lamp or vacation command is queued or in flight.
   public isCommandPending = (): boolean => this.isUpdating;
 
+  // The last known state in words, without logging: it may be asked often.
+  public getDoorStateName = (): string => ({
+    [DoorState.Opened]: 'open',
+    [DoorState.Closed]: 'closed',
+    [DoorState.Opening]: 'opening',
+    [DoorState.Closing]: 'closing',
+    [DoorState.Stopped]: 'stopped',
+    [DoorState.Error]: 'unknown',
+  })[parseDoorState(this.status?.door)];
+
   // Getters return undefined when the state is unknown; HAP rejects any value
   // outside a characteristic's range, so callers must not pass that through.
   public getCurrentDoorState = (): number | undefined => {
